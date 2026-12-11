@@ -95,38 +95,78 @@ func NewPaNyNjSourceClient(httpClient HttpClient, clock clock.Clock) *PaNyNjClie
 }
 
 func (client *PaNyNjClient) GetTrainsAtStation(_ context.Context, station sourceapi.Station) ([]Train, error) {
-	realtimeApiContent, err := client.getContent()
-	if err != nil {
-		return nil, err
-	}
-	response := RidePathResponse{}
-	err = json.Unmarshal(realtimeApiContent, &response)
+	response, err := client.getPredictions()
 	if err != nil {
 		return nil, err
 	}
 	var trains []Train
 	for _, result := range response.Results {
-		consideredStation := client.convertStationAsStringToStation(result.ConsideredStation)
-		if consideredStation != station {
+		if client.convertStationAsStringToStation(result.ConsideredStation) != station {
 			continue
 		}
-		for _, destination := range result.Destinations {
-			for _, message := range destination.Messages {
-				lastUpdated, err := client.convertApiLastUpdatedTimeStringToTimestamp(message.LastUpdated)
-				if err != nil {
-					return nil, err
-				}
-				upcomingTrain := sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
-					Route:            client.convertLineColorToRoute(message.LineColor),
-					Direction:        client.convertDirectionAsStringToDirection(destination.Label),
-					ProjectedArrival: client.convertApiSecondsToArrivalAsStringToTimestamp(lastUpdated, message.SecondsToArrival),
-					LastUpdated:      lastUpdated,
-				}
-				trains = append(trains, &upcomingTrain)
+		predictions, err := client.trainsFromResult(result)
+		if err != nil {
+			return nil, err
+		}
+		trains = append(trains, predictions...)
+	}
+	return trains, nil
+}
+
+func (client *PaNyNjClient) getAllTrains() (map[sourceapi.Station]stationTrains, int, error) {
+	response, err := client.getPredictions()
+	if err != nil {
+		return nil, 0, err
+	}
+	byStation := make(map[sourceapi.Station]stationTrains, len(response.Results))
+	var skipped int
+	for _, result := range response.Results {
+		station := client.convertStationAsStringToStation(result.ConsideredStation)
+		if station == sourceapi.Station_STATION_UNSPECIFIED {
+			for _, destination := range result.Destinations {
+				skipped += len(destination.Messages)
 			}
+			continue
+		}
+		predictions := byStation[station]
+		if predictions.err != nil {
+			continue
+		}
+		trains, err := client.trainsFromResult(result)
+		predictions.trains = append(predictions.trains, trains...)
+		predictions.err = err
+		byStation[station] = predictions
+	}
+	return byStation, skipped, nil
+}
+
+func (client *PaNyNjClient) getPredictions() (RidePathResponse, error) {
+	var response RidePathResponse
+	content, err := client.getContent()
+	if err != nil {
+		return response, err
+	}
+	err = json.Unmarshal(content, &response)
+	return response, err
+}
+
+func (client *PaNyNjClient) trainsFromResult(result Result) ([]Train, error) {
+	var trains []Train
+	for _, destination := range result.Destinations {
+		for _, message := range destination.Messages {
+			lastUpdated, err := client.convertApiLastUpdatedTimeStringToTimestamp(message.LastUpdated)
+			if err != nil {
+				return nil, err
+			}
+			upcomingTrain := sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
+				Route:            client.convertLineColorToRoute(message.LineColor),
+				Direction:        client.convertDirectionAsStringToDirection(destination.Label),
+				ProjectedArrival: client.convertApiSecondsToArrivalAsStringToTimestamp(lastUpdated, message.SecondsToArrival),
+				LastUpdated:      lastUpdated,
+			}
+			trains = append(trains, &upcomingTrain)
 		}
 	}
-
 	return trains, nil
 }
 
@@ -205,6 +245,7 @@ func (client *PaNyNjClient) getContent() (bytes []byte, err error) {
 		client.cachedContent = &cachedContent{timestamp: client.clock.Now(), data: nil, error: err}
 		return nil, err
 	}
+	defer resp.Body.Close()
 	data, err := ioutil.ReadAll(resp.Body)
 	if err != nil {
 		client.cachedContent = &cachedContent{timestamp: client.clock.Now(), data: nil, error: err}

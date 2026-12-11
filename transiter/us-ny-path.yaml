@@ -1,0 +1,14 @@
+name: Port Authority Trans-Hudson (PATH)
+
+feeds:
+  - id: gtfsstatic
+    type: GTFS_STATIC
+    url: '{{ .Args.path_feed_url }}/gtfsstatic/panynj.zip'
+
+  - id: gtfsrealtime
+    type: GTFS_REALTIME
+    url: '{{ .Args.path_feed_url }}/gtfsrt/panynj'
+
+serviceMaps:
+  - id: alltimes
+    source: STATIC
