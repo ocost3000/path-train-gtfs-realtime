@@ -3,39 +3,29 @@
 This repository hosts a simple Go application
 that reads PATH train realtime data from [Matt Razza's public API](https://github.com/mrazza/path-data)
 and outputs a feed of the data in the GTFS Realtime format.
-Some important notes:
+## Feeds
 
-- **You don't need to run the application yourself.**
-    The GTFS Realtime feed produced by this software can be accessed at
-    [`https://path.transitdata.nyc/gtfsrt`](https://path.transitdata.nyc/gtfsrt).
-    It's updated every 5 seconds.
+| Endpoint | IDs | Direction |
+| --- | --- | --- |
+| `/gtfsrt` | Legacy numeric route and stop IDs | `1` toward New York, `0` toward New Jersey |
+| `/gtfsrt/panynj` | Official route IDs `RED`, `BLU`, `GRE`, `YEL`, and `ATW` and physical station IDs such as `place_WTC` | `0` toward New York, `1` toward New Jersey |
+| `/gtfsstatic/panynj.zip` | Official schedule with scheduled stops linked to their physical stations | Same convention as `/gtfsrt/panynj` |
 
-- The outputted data is compatible with [the official GTFS Static data](https://old.panynj.gov/path/developers.html)
-    published by the Port Authority
-    in the sense that the stop IDs and route IDs match up.
-    The feed should work correctly for software that integrates realtime and static data.
-
-- Unfortunately the Port Authority doesn't distribute the full realtime data set, and so the GTFS
-  Realtime feed has some big missing pieces:
-  - There is no trip data: all the Port Authority communicates are stops, and arrival times at those stops.
-    There is no easy way to connect arrival times for the same train at multiple stops.
-    So, in the GTFS Realtime feed, the "trips" are dummy trips with a random ID and a single
-    stop time update. This should be sufficient for consumers that want to show arrival times at stops,
-    but of course prevents other uses like tracking trains through the system.
-  - The GTFS Static feed describes all the tracks/platforms at each of the PATH stations
-    but in the realtime data we don't known which platform a train will stop at.
-    In the realtime feed, all of the trains stop at the "station" stop (i.e., the stop in the static
-    feed with location type `1`).
-
+The public legacy feed is available at [path.transitdata.nyc/gtfsrt](https://path.transitdata.nyc/gtfsrt).
+Use the two PANYNJ endpoints together when importing the current PATH schedule and live arrivals.
+The generator builds both realtime feeds from the same source poll. Each prediction becomes a
+synthetic trip with one station-level stop time, the projected arrival, and the source's update
+timestamp. The source provides neither a trip identity across stations nor a platform assignment.
+In the static ZIP, for example, scheduled stops `781747` and `781750` both point to `place_WTC`,
+where the realtime arrivals appear.
 
 ## Running the application
-
-The application is an HTTP server with the
-    GTFS Realtime feed available at the `/gtfsrt` path.
     
-There are 2 options for the data source to use for PATH arrival times:
-1. The [path-data](https://github.com/mrazza/path-data) API (default), which fetches the data that the RidePATH app uses.
-2. The PANYNJ JSON API, which powers the [PATH train schedules web page](https://www.panynj.gov/path/en/index.html).
+The generator supports three realtime source clients.
+
+1. The [path-data](https://github.com/mrazza/path-data) gRPC API, used by default.
+2. The path-data HTTP API, enabled with `--use_http_source_api`.
+3. The PANYNJ JSON API, enabled with `--use_panynj_api`, which powers the [PATH train schedules web page](https://www.panynj.gov/path/en/index.html).
 
 In the background, the program periodically retrieves data from the selected API
     and updates the feed.
@@ -91,22 +81,65 @@ Getting these `proto` files and compiling them to `go` files
 is a bit of a pain, so they're kept in source control.
 To regenerate them, it's probably just simplest to use the Docker build process.
 
+### Transiter v1.0.0
+
+Start the generator and Transiter on a shared network. Supply the generator's internal base URL,
+without a trailing slash, as `path_feed_url`. Run the install command from this repository
+against the Transiter admin API. If the CLI runs in a separate container, mount
+[the configuration file](transiter/us-ny-path.yaml) in that container.
+
+```sh
+transiter install --file \
+  --arg path_feed_url=http://path-train-gtfs-realtime:8080 \
+  transiter/us-ny-path.yaml
+```
+
+To update an existing `us-ny-path` system in the same database, submit the configuration
+to the Transiter HTTP admin API. In v1.0.0, the CLI's `--allow-update` flag can report success
+while leaving the installed configuration unchanged. Run this from the repository root with
+`jq` and `curl`. The default HTTP admin port is `8082`.
+
+```sh
+jq -n --rawfile config transiter/us-ny-path.yaml \
+  --arg path_feed_url http://path-train-gtfs-realtime:8080 \
+  '{installOnly: false, yamlConfig: {
+    content: $config, isTemplate: true, templateArgs: {path_feed_url: $path_feed_url}
+  }}' |
+  curl --fail --silent --show-error --request PUT \
+    --header 'Content-Type: application/json' --data-binary @- \
+    http://127.0.0.1:8082/systems/us-ny-path
+```
+
+The update runs asynchronously. Verify the feed URLs at
+`/systems/us-ny-path/config` on the admin API and the `ACTIVE` status at
+`/systems/us-ny-path` on the public API. Check `lastSuccessfulUpdateMs` on `/systems/us-ny-path/feeds/gtfsstatic`
+and `/systems/us-ny-path/feeds/gtfsrealtime` in the Transiter public API. The
+`alltimes` service map on `/systems/us-ny-path/routes/RED` links to the physical stations.
+Query `/systems/us-ny-path/stops/place_WTC` for World Trade Center arrivals.
+
 ### Error handling and exit codes
 
 A number of errors can prevent the application from running 100% correctly,
     with the main source of errors being network failures when hitting the source API.
-At start-up, the application downloads static and realtime data from the API;
-    if this fails, the application will exit.
+The application exits if it cannot initialize the selected realtime source.
 
 After start-up, any further errors encountered are handled gracefully,
     and the server will not exit until interrupted.
 If, during a particular update, the realtime data for a specific stop cannot be retrieved, or is malformed,
 then the previously retrieved data will be used.
 
+The generator fetches the [official PATH GTFS ZIP](https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip)
+on startup and hourly. It updates the station hierarchy in `stops.txt` and preserves the
+agency's IDs and the other files in the ZIP. Both PANYNJ endpoints return HTTP 503 until the
+first ZIP passes validation. Failed refreshes are logged, and the generator continues serving
+the last validated ZIP. The legacy `/gtfsrt` endpoint remains available through schedule failures.
+
 ### Monitoring
 
 The application exports metrics in Prometheus format on the `/metrics` endpoint.
 See `cmd/pathgtfsrt.go` for the metric definitions.
+`path_train_gtfsrt_panynj_skipped_predictions_total` counts predictions skipped because
+the PANYNJ feed could not map the route or station.
 
 ## Licence notes
 
