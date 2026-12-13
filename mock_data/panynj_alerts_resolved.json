@@ -1,0 +1,20 @@
+[
+  {
+    "ebid": 2896905512410619,
+    "ebmid": 2896905512337443,
+    "messageid": 107615,
+    "sentdate2": "/Date(1797131615088)/",
+    "Subject": "PATHAlert Update: Signal Problems",
+    "SentMessage": "NWK-WTC and JSQ-33 via HOB are operating with delays.",
+    "state": "Open"
+  },
+  {
+    "ebid": 2896905512410619,
+    "ebmid": 2896871152595258,
+    "messageid": 107618,
+    "sentdate2": "/Date(1797131990516)/",
+    "Subject": "PATHAlert Final Update: Signal Problems",
+    "SentMessage": "NWK-WTC and JSQ-33 via HOB have resumed normal service.",
+    "state": "Closed"
+  }
+]

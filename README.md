@@ -9,15 +9,30 @@ and outputs a feed of the data in the GTFS Realtime format.
 | --- | --- | --- |
 | `/gtfsrt` | Legacy numeric route and stop IDs | `1` toward New York, `0` toward New Jersey |
 | `/gtfsrt/panynj` | Official route IDs `RED`, `BLU`, `GRE`, `YEL`, and `ATW` and physical station IDs such as `place_WTC` | `0` toward New York, `1` toward New Jersey |
+| `/gtfsrt/panynj/alerts` | GTFS Realtime service alerts using official route, station, and agency IDs | |
 | `/gtfsstatic/panynj.zip` | Official schedule with scheduled stops linked to their physical stations | Same convention as `/gtfsrt/panynj` |
 
 The public legacy feed is available at [path.transitdata.nyc/gtfsrt](https://path.transitdata.nyc/gtfsrt).
-Use the two PANYNJ endpoints together when importing the current PATH schedule and live arrivals.
-The generator builds both realtime feeds from the same source poll. Each prediction becomes a
+Use the PANYNJ endpoints together when importing the current PATH schedule, live arrivals, and service alerts.
+The generator builds both arrival feeds from the same source poll. Each prediction becomes a
 synthetic trip with one station-level stop time, the projected arrival, and the source's update
 timestamp. The source provides neither a trip identity across stations nor a platform assignment.
 In the static ZIP, for example, scheduled stops `781747` and `781750` both point to `place_WTC`,
 where the realtime arrivals appear.
+
+The service alerts endpoint polls the [official PATH alerts JSON](https://www.panynj.gov/bin/portauthority/alerts?agency=PATH)
+on startup and every 60 seconds, independently of the arrival source. It publishes the latest
+update for each applicable incident with the original PATH subject and message. Resolution clears
+the incident. Recognized nightly and dated advisories use their published New York time windows.
+For an open incident with unknown timing, the alert becomes visible at its publication time.
+Route and station selectors reflect explicit disruptions, and systemwide notices use agency ID
+`151`.
+
+Every successful poll produces a GTFS Realtime 2.0 `FULL_DATASET`. An empty dataset means no
+applicable alerts. A failed poll keeps the previous feed and its timestamp for up to five minutes
+from the last successful poll. The endpoint returns HTTP 503 before its first success and when
+that window expires. Transiter may retain previously imported alerts during a 503, so clients
+should check the alerts feed's `lastSuccessfulUpdateMs` alongside the route's alert list.
 
 ## Running the application
     
@@ -117,6 +132,36 @@ and `/systems/us-ny-path/feeds/gtfsrealtime` in the Transiter public API. The
 `alltimes` service map on `/systems/us-ny-path/routes/RED` links to the physical stations.
 Query `/systems/us-ny-path/stops/place_WTC` for World Trade Center arrivals.
 
+Transiter fetches the `alerts` feed every 60 seconds. Set `PATH_FEED_URL` to a reachable
+generator URL and use these commands for an on-demand import and route check. Query a route
+named in a current alert to see an alert reference.
+
+```sh
+TRANSITER_ADMIN=http://127.0.0.1:8082
+TRANSITER_PUBLIC=http://127.0.0.1:8080
+curl -fsS -o /tmp/path-alerts.pb "$PATH_FEED_URL/gtfsrt/panynj/alerts"
+curl -fsS -X POST "$TRANSITER_ADMIN/systems/us-ny-path/feeds/alerts" | jq '.feedUpdate.status'
+curl -fsS "$TRANSITER_PUBLIC/systems/us-ny-path/feeds/alerts" | jq '.lastSuccessfulUpdateMs'
+curl -fsS "$TRANSITER_PUBLIC/systems/us-ny-path/routes/RED" | jq '.alerts // []'
+```
+
+For a repeatable check, run the fixture test against a disposable Transiter v1.0.0 instance
+with its scheduler disabled. The Transiter process must be able to reach the test server on
+the test runner's loopback interface. The test verifies route association, stable update IDs,
+text preservation, and the different effects of a 503 and a successful empty dataset.
+
+```sh
+PATH_ALERTS_TRANSITER_ADMIN=http://127.0.0.1:18082 \
+PATH_ALERTS_TRANSITER_PUBLIC=http://127.0.0.1:18080 \
+go test -count=1 -run '^TestPanynjAlertsTransiter$' -v .
+```
+
+NextTrain needs to register `alerts` under `us-ny-path` and enable PATH status using the
+freshness of that feed. The current station-only mode displays **Status unavailable** even
+after Transiter imports an alert. Keep station boards on `gtfsrealtime` and derive route status
+from the alerts feed independently of live trip coverage. Systemwide alerts are available
+through the PATH agency resource `/systems/us-ny-path/agencies/151`.
+
 ### Error handling and exit codes
 
 A number of errors can prevent the application from running 100% correctly,
@@ -130,7 +175,7 @@ then the previously retrieved data will be used.
 
 The generator fetches the [official PATH GTFS ZIP](https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip)
 on startup and hourly. It updates the station hierarchy in `stops.txt` and preserves the
-agency's IDs and the other files in the ZIP. Both PANYNJ endpoints return HTTP 503 until the
+agency's IDs and the other files in the ZIP. The PANYNJ schedule and arrival endpoints return HTTP 503 until the
 first ZIP passes validation. Failed refreshes are logged, and the generator continues serving
 the last validated ZIP. The legacy `/gtfsrt` endpoint remains available through schedule failures.
 

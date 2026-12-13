@@ -1,0 +1,20 @@
+[
+  {
+    "ebid": 2896905512410619,
+    "ebmid": 2896905512337443,
+    "messageid": 107615,
+    "sentdate2": "/Date(1797131615088)/",
+    "Subject": "PATHAlert Update: Signal Problems",
+    "SentMessage": "10:13 PM: NWK-WTC, JSQ-33 via HOB operating with significant delays.\n\nAlternate Travel: Route HOB-33 is available. NJT is cross honoring PATH at HOB.",
+    "state": "Open"
+  },
+  {
+    "ebid": 2896905512410619,
+    "ebmid": 2897042951283011,
+    "messageid": 107611,
+    "sentdate2": "/Date(1797129360289)/",
+    "Subject": "PATHAlert: Signal Problems",
+    "SentMessage": "09:36 PM: Service is suspended on NWK-WTC. Use HOB-33 as alternate service.",
+    "state": "Open"
+  }
+]

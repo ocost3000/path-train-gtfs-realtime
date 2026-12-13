@@ -1,0 +1,28 @@
+{
+  "data": [
+    {
+      "ebid": 2897111670855541,
+      "messageid": 107614,
+      "sentdate2": "/Date(1797130800492)/",
+      "Subject": "9 St Station and 23 St Station Overnight Advisory",
+      "SentMessage": "9 St and 23 St stations close every night from about 11:59 PM to 5:00 AM. Use Christopher St or 14 St instead.",
+      "state": "Closed"
+    },
+    {
+      "ebid": 772,
+      "messageid": 107515,
+      "sentdate2": "/Date(1797094800000)/",
+      "Subject": "Weekend Service Advisory",
+      "SentMessage": "Weekend Service (Sat 12/12 & Sun 12/13): NWK–WTC: Every 25 minutes (Sat 8:15 AM–10:45 PM; Sun 6:35 AM–10:45 PM). Both days, 10 AM–8 PM: HOB–WTC: Every 25 minutes. JSQ–33 & HOB–33: Every 12 minutes.",
+      "state": "Closed"
+    },
+    {
+      "ebid": 773,
+      "messageid": 107516,
+      "sentdate2": "/Date(1797094800000)/",
+      "Subject": "Planned power outage at Journal Square Station",
+      "SentMessage": "Planned maintenance at Journal Square Station, 11:59 PM Friday, December 18 until 5:00 AM Saturday, December 19. Train service will continue.",
+      "state": "Closed"
+    }
+  ]
+}
