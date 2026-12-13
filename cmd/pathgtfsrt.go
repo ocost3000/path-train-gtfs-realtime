@@ -111,8 +111,17 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("failed to initialize feed: %s", err)
 	}
 
+	schedule := pathgtfsrt.NewPanynjSchedule(ctx, &http.Client{Timeout: 30 * time.Second})
+	prometheus.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+		Name: "path_train_gtfsrt_panynj_skipped_predictions_total",
+		Help: "Number of PANYNJ realtime predictions skipped because their route or station was unknown",
+	}, func() float64 {
+		return float64(f.PanynjSkippedPredictions())
+	}))
 	http.HandleFunc("/", rootHandler)
 	http.Handle("/gtfsrt", promhttp.InstrumentHandlerCounter(numRequestsCounter, f))
+	http.Handle("/gtfsrt/panynj", schedule.RealtimeHandler(f))
+	http.Handle("/gtfsstatic/panynj.zip", schedule)
 	http.Handle("/metrics", promhttp.Handler())
 
 	return http.ListenAndServe(fmt.Sprintf(":%d", *port), nil)
