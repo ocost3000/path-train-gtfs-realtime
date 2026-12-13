@@ -77,11 +77,11 @@ func NewFeed(ctx context.Context, clock clock.Clock, updatePeriod time.Duration,
 
 	updateFunc := func() []error {
 		fmt.Println("Updating GTFS Realtime feed.")
-		requestErrs, unknownStations := updateRealtimeData(ctx, realtimeData, sourceClient, staticData)
+		requestErrs, skipped := updateRealtimeData(ctx, realtimeData, sourceClient, staticData, panynjData)
 		now := clock.Now()
-		feedMessage, _ := buildGtfsRealtimeFeedMessage(now, staticData, realtimeData, 1)
-		panynjMessage, skipped := buildGtfsRealtimeFeedMessage(now, panynjData, realtimeData, 0)
-		f.set(marshalFeed(feedMessage), marshalFeed(panynjMessage), skipped+unknownStations)
+		feedMessage := buildGtfsRealtimeFeedMessage(now, staticData, realtimeData, 1)
+		panynjMessage := buildGtfsRealtimeFeedMessage(now, panynjData, realtimeData, 0)
+		f.set(marshalFeed(feedMessage), marshalFeed(panynjMessage), skipped)
 		callback(feedMessage, requestErrs)
 		fmt.Println("Finished updating")
 		return requestErrs
@@ -218,33 +218,41 @@ func pollStations(ctx context.Context, client SourceClient, stations []sourceapi
 }
 
 // Keep the previous predictions for stations whose requests failed.
-func updateRealtimeData(ctx context.Context, data map[sourceapi.Station][]Train, client SourceClient, staticData staticData) ([]error, int) {
-	results, unknownStations, batchErr := pollStations(ctx, client, staticData.stations)
+func updateRealtimeData(ctx context.Context, data map[sourceapi.Station][]Train, client SourceClient, legacyData, panynjData staticData) ([]error, int) {
+	results, skipped, batchErr := pollStations(ctx, client, legacyData.stations)
 	var errs []error
-	for _, station := range staticData.stations {
+	for _, station := range legacyData.stations {
 		result := results[station]
 		if batchErr != nil {
 			result.err = batchErr
 		}
 		if result.err != nil {
 			errs = append(errs, result.err)
-			fmt.Println("There was an error when retrieving data for station", staticData.stationToStopId[station])
+			fmt.Println("There was an error when retrieving data for station", legacyData.stationToStopId[station])
 			continue
 		}
 		data[station] = result.trains
+		_, knownStation := panynjData.stationToStopId[station]
+		for _, train := range result.trains {
+			if train == nil {
+				continue
+			}
+			_, knownRoute := panynjData.routeToRouteId[train.Route]
+			if !knownStation || !knownRoute {
+				skipped++
+			}
+		}
 	}
-	return errs, unknownStations
+	return errs, skipped
 }
 
 // Build a GTFS Realtime message from a snapshot of the current data.
-func buildGtfsRealtimeFeedMessage(now time.Time, staticData staticData, realtimeData map[sourceapi.Station][]Train, directionToNY uint32) (*gtfs.FeedMessage, int) {
+func buildGtfsRealtimeFeedMessage(now time.Time, staticData staticData, realtimeData map[sourceapi.Station][]Train, directionToNY uint32) *gtfs.FeedMessage {
 	var entities []*gtfs.FeedEntity
-	var skipped int
 	for _, apiStationId := range staticData.stations {
 		trains := realtimeData[apiStationId]
 		stopID, knownStation := staticData.stationToStopId[apiStationId]
 		if !knownStation {
-			skipped += len(trains)
 			continue
 		}
 		for _, train := range trains {
@@ -253,7 +261,6 @@ func buildGtfsRealtimeFeedMessage(now time.Time, staticData staticData, realtime
 			}
 			routeID, ok := staticData.routeToRouteId[train.Route]
 			if !ok {
-				skipped++
 				continue
 			}
 			if train.Direction != sourceapi.Direction_TO_NJ && train.Direction != sourceapi.Direction_TO_NY {
@@ -302,7 +309,7 @@ func buildGtfsRealtimeFeedMessage(now time.Time, staticData staticData, realtime
 			Timestamp:           ptr(uint64(now.Unix())),
 		},
 		Entity: entities,
-	}, skipped
+	}
 }
 
 func ptr[T any](t T) *T {

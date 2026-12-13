@@ -11,8 +11,21 @@ const (
 )
 
 func applyRouteQaToTrain(train *sourceapi.GetUpcomingTrainsResponse_UpcomingTrain) {
-	normalizedLineName := strings.ToLower(train.LineName)
-	if train.Route == sourceapi.Route_JSQ_33_HOB && !strings.HasSuffix(normalizedLineName, ViaHobokenSuffix) {
+	if train.Route != sourceapi.Route_JSQ_33_HOB && train.Route != sourceapi.Route_JSQ_33 {
+		return
+	}
+	headsign := strings.TrimSpace(train.Headsign)
+	if headsign == "" {
+		headsign = strings.TrimSpace(train.LineName)
+	}
+	if isViaHoboken(headsign) {
+		train.Route = sourceapi.Route_JSQ_33_HOB
+	} else if headsign != "" {
 		train.Route = sourceapi.Route_JSQ_33
 	}
+}
+
+func isViaHoboken(headsign string) bool {
+	headsign = strings.ToLower(strings.TrimSpace(headsign))
+	return strings.HasSuffix(headsign, ViaHobokenSuffix) || strings.HasSuffix(headsign, "(via hoboken)")
 }

@@ -21,7 +21,7 @@ const (
 
 // HttpSourceClient is a source client that gets data using the Razza HTTP API.
 type HttpSourceClient struct {
-	httpClient    HttpClient
+	httpClient HttpClient
 }
 
 func NewHttpSourceClient(httpClient HttpClient) *HttpSourceClient {
@@ -35,6 +35,7 @@ func (client *HttpSourceClient) GetTrainsAtStation(_ context.Context, station so
 		RouteAsString     string `json:"route"`
 		DirectionAsString string `json:"direction"`
 		LineName          string `json:"lineName"`
+		Headsign          string `json:"headsign"`
 	}
 	type jsonGetUpcomingTrainsResponse struct {
 		Trains []jsonUpcomingTrain `json:"upcomingTrains"`
@@ -54,6 +55,7 @@ func (client *HttpSourceClient) GetTrainsAtStation(_ context.Context, station so
 		upcomingTrain := sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
 			Route:            client.convertRouteAsStringToRoute(rawUpcomingTrain.RouteAsString),
 			LineName:         rawUpcomingTrain.LineName,
+			Headsign:         rawUpcomingTrain.Headsign,
 			Direction:        client.convertDirectionAsStringToDirection(rawUpcomingTrain.DirectionAsString),
 			ProjectedArrival: client.convertApiTimeStringToTimestamp(rawUpcomingTrain.ProjectedArrival),
 			LastUpdated:      client.convertApiTimeStringToTimestamp(rawUpcomingTrain.LastUpdated),
@@ -121,7 +123,7 @@ func (client *HttpSourceClient) convertStationAsStringToStation(stationAsString 
 }
 
 func (client *HttpSourceClient) convertRouteAsStringToRoute(routeAsString string) sourceapi.Route {
-	return sourceapi.Route(sourceapi.Route_value[routeAsString])
+	return sourceapi.Route(sourceapi.Route_value[strings.ToUpper(strings.TrimSpace(routeAsString))])
 }
 func (client *HttpSourceClient) convertApiTimeStringToTimestamp(timeString string) *timestamp.Timestamp {
 	timeObj, err := time.Parse(time.RFC3339, timeString)

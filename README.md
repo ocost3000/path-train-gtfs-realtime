@@ -140,6 +140,9 @@ The application exports metrics in Prometheus format on the `/metrics` endpoint.
 See `cmd/pathgtfsrt.go` for the metric definitions.
 `path_train_gtfsrt_panynj_skipped_predictions_total` counts predictions skipped because
 the PANYNJ feed could not map the route or station.
+It counts predictions from successful source polls. For example, if the source sends
+`NPT_HOB` for the Newport–Hoboken shuttle, that prediction is skipped because the
+current official schedule has no matching route.
 
 ## Licence notes
 

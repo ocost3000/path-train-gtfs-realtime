@@ -159,6 +159,86 @@ func TestPanynjSourceCountsUnknownPredictions(t *testing.T) {
 	}
 }
 
+func TestPanynjSourceRouteCodes(t *testing.T) {
+	const response = `{"results":[
+		{"consideredStation":"CHR","destinations":[{"label":"ToNY","messages":[
+			{"lineColor":" #ff9900 , #4d92fb ","headSign":"33rd Street","secondsToArrival":"60","lastUpdated":"2026-12-10T13:00:00-05:00"},
+			{"lineColor":"FF9900","headSign":"33rd Street via Hoboken","secondsToArrival":"90","lastUpdated":"2026-12-10T13:00:00-05:00"},
+			{"lineColor":"FF9900","headSign":"33rd Street","secondsToArrival":"120","lastUpdated":"2026-12-10T13:00:00-05:00"},
+			{"lineColor":"4d92fb","headSign":"33rd Street","secondsToArrival":"150","lastUpdated":"2026-12-10T13:00:00-05:00"},
+			{"lineColor":"future-code","headSign":"33rd Street","secondsToArrival":"180","lastUpdated":"2026-12-10T13:00:00-05:00"}
+		]}]},
+		{"consideredStation":"EXP","destinations":[{"label":"ToNY","messages":[
+			{"lineColor":"D93A30","headSign":"World Trade Center","secondsToArrival":"60","lastUpdated":"2026-12-10T13:00:00-05:00"},
+			{"lineColor":"65C100","headSign":"World Trade Center","secondsToArrival":"90","lastUpdated":"2026-12-10T13:00:00-05:00"}
+		]}]}
+	]}`
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := clock.NewMock()
+	source := &panynjTestHTTPClient{body: response}
+	feed, err := NewFeed(ctx, c, 15*time.Second, NewPaNyNjSourceClient(source, c),
+		func(*gtfsrt.FeedMessage, []error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var message gtfsrt.FeedMessage
+	if err := proto.Unmarshal(feed.getPanynj(), &message); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, entity := range message.GetEntity() {
+		got = append(got, entity.GetTripUpdate().GetTrip().GetRouteId())
+	}
+	if diff := cmp.Diff([]string{"RED", "GRE", "ATW", "ATW", "YEL", "BLU"}, got); diff != "" {
+		t.Errorf("wrong route IDs (-want +got):\n%s", diff)
+	}
+	if got := feed.PanynjSkippedPredictions(); got != 1 {
+		t.Errorf("skipped predictions = %d, want 1", got)
+	}
+}
+
+func TestPanynjSkippedPredictionsOnFailedPoll(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := clock.NewMock()
+	station := sourceapi.Station_NEWARK
+	client := &mockSourceClient{
+		stationToStopID: map[sourceapi.Station]string{station: "26733"},
+		routeToRouteID:  map[sourceapi.Route]string{sourceapi.Route_NWK_WTC: "862"},
+		stationToTrains: map[sourceapi.Station][]Train{
+			station: {
+				sourceTrain(sourceapi.Route_NWK_WTC, sourceapi.Direction_TO_NY, 15, 10),
+				sourceTrain(sourceapi.Route_NPT_HOB, sourceapi.Direction_TO_NJ, 20, 11),
+			},
+		},
+	}
+	updates := make(chan []error, 1)
+	feed, err := NewFeed(ctx, c, time.Second, client, func(_ *gtfsrt.FeedMessage, errs []error) {
+		updates <- errs
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-updates
+	delete(client.stationToTrains, station)
+	c.Add(time.Second)
+	select {
+	case errs := <-updates:
+		if len(errs) != 1 {
+			t.Fatalf("request errors = %v, want one", errs)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no realtime update after clock advanced")
+	}
+	if got := feed.PanynjSkippedPredictions(); got != 1 {
+		t.Errorf("skipped predictions = %d after a failed poll, want 1", got)
+	}
+	checkFeedEntities(t, feed.getPanynj(), uint64(c.Now().Unix()), []*gtfsrt.FeedEntity{
+		wantFeedEntity("RED", 0, "place_NWK", 15, 10),
+	})
+}
+
 func checkFeedEntities(t *testing.T, data []byte, timestamp uint64, want []*gtfsrt.FeedEntity) {
 	t.Helper()
 	var got gtfsrt.FeedMessage

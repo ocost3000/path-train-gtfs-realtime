@@ -30,6 +30,8 @@ var sourceRouteToGtfsRouteId = map[sourceapi.Route]string{
 	sourceapi.Route_JSQ_33_HOB: "1024",
 }
 
+// The active Port Authority schedule has no route ID for the source API's
+// Newport–Hoboken shuttle (NPT_HOB).
 var panynjRouteIDs = map[sourceapi.Route]string{
 	sourceapi.Route_NWK_WTC:    "RED",
 	sourceapi.Route_HOB_33:     "BLU",

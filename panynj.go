@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/ioutil"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -158,8 +159,13 @@ func (client *PaNyNjClient) trainsFromResult(result Result) ([]Train, error) {
 			if err != nil {
 				return nil, err
 			}
+			route := client.convertLineColorToRoute(message.LineColor)
+			// The orange color is shared by both Journal Square services.
+			if route == sourceapi.Route_JSQ_33 && isViaHoboken(message.HeadSign) {
+				route = sourceapi.Route_JSQ_33_HOB
+			}
 			upcomingTrain := sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
-				Route:            client.convertLineColorToRoute(message.LineColor),
+				Route:            route,
 				Direction:        client.convertDirectionAsStringToDirection(destination.Label),
 				ProjectedArrival: client.convertApiSecondsToArrivalAsStringToTimestamp(lastUpdated, message.SecondsToArrival),
 				LastUpdated:      lastUpdated,
@@ -195,11 +201,12 @@ func (client *PaNyNjClient) convertStationAsStringToStation(stationAsString stri
 }
 
 func (client *PaNyNjClient) convertLineColorToRoute(lineColor string) sourceapi.Route {
-	route, ok := panynjLineColorToRoute[strings.ToUpper(lineColor)]
-	if !ok {
-		return sourceapi.Route_ROUTE_UNSPECIFIED
+	colors := strings.Split(strings.ToUpper(lineColor), ",")
+	for i, color := range colors {
+		colors[i] = strings.TrimPrefix(strings.TrimSpace(color), "#")
 	}
-	return route
+	sort.Strings(colors)
+	return panynjLineColorToRoute[strings.Join(colors, ",")]
 }
 
 func (client *PaNyNjClient) convertApiLastUpdatedTimeStringToTimestamp(timeString string) (*timestamp.Timestamp, error) {

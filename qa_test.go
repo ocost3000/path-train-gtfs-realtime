@@ -1,10 +1,11 @@
 package pathgtfsrt
 
 import (
+	"testing"
+
 	"github.com/google/go-cmp/cmp"
 	sourceapi "github.com/jamespfennell/path-train-gtfs-realtime/proto/sourceapi"
 	"google.golang.org/protobuf/testing/protocmp"
-	"testing"
 )
 
 func TestRouteQa(t *testing.T) {
@@ -44,6 +45,28 @@ func TestRouteQa(t *testing.T) {
 			want: &sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
 				Route:    sourceapi.Route_JSQ_33,
 				LineName: "33rd Street",
+			},
+		},
+		{
+			name: "modern headsign takes precedence",
+			train: &sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
+				Route:    sourceapi.Route_JSQ_33,
+				LineName: "33rd Street",
+				Headsign: "33rd Street (via Hoboken) ",
+			},
+			want: &sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
+				Route:    sourceapi.Route_JSQ_33_HOB,
+				LineName: "33rd Street",
+				Headsign: "33rd Street (via Hoboken) ",
+			},
+		},
+		{
+			name: "missing headsign keeps source route",
+			train: &sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
+				Route: sourceapi.Route_JSQ_33_HOB,
+			},
+			want: &sourceapi.GetUpcomingTrainsResponse_UpcomingTrain{
+				Route: sourceapi.Route_JSQ_33_HOB,
 			},
 		},
 	} {
