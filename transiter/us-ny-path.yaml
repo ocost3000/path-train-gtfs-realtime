@@ -9,6 +9,12 @@ feeds:
     type: GTFS_REALTIME
     url: '{{ .Args.path_feed_url }}/gtfsrt/panynj'
 
+  - id: alerts
+    type: GTFS_REALTIME
+    url: '{{ .Args.path_feed_url }}/gtfsrt/panynj/alerts'
+    schedulingPolicy: PERIODIC
+    periodicUpdatePeriodMs: 60000
+
 serviceMaps:
   - id: alltimes
     source: STATIC

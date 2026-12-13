@@ -112,6 +112,7 @@ func run(ctx context.Context) error {
 	}
 
 	schedule := pathgtfsrt.NewPanynjSchedule(ctx, &http.Client{Timeout: 30 * time.Second})
+	alerts := pathgtfsrt.NewPanynjAlerts(ctx, &http.Client{Timeout: 5 * time.Second})
 	prometheus.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
 		Name: "path_train_gtfsrt_panynj_skipped_predictions_total",
 		Help: "Number of PANYNJ realtime predictions skipped because their route or station was unknown",
@@ -121,6 +122,7 @@ func run(ctx context.Context) error {
 	http.HandleFunc("/", rootHandler)
 	http.Handle("/gtfsrt", promhttp.InstrumentHandlerCounter(numRequestsCounter, f))
 	http.Handle("/gtfsrt/panynj", schedule.RealtimeHandler(f))
+	http.Handle("/gtfsrt/panynj/alerts", alerts)
 	http.Handle("/gtfsstatic/panynj.zip", schedule)
 	http.Handle("/metrics", promhttp.Handler())
 
